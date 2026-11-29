@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>PrivateChat</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+  body, html { width: 100%; height: 100%; background: #0b141a; color: #e9edef; overflow: hidden; }
+  .screen { display: none; width: 100%; height: 100%; flex-direction: column; position: absolute; inset: 0; background: #0b141a; }
+  .screen.active { display: flex; }
+
+  /* Styled In-App Toast / Error Banner */
+  #appToast {
+    position: fixed;
+    top: -90px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: calc(100% - 28px);
+    max-width: 400px;
+    background: #202c33;
+    color: #e9edef;
+    padding: 12px 16px;
+    border-radius: 12px;
+    border-left: 4px solid #00a884;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.65);
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    font-size: 13.5px;
+    font-weight: 500;
+    z-index: 9999;
+    transition: top 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  #appToast.show { top: 14px; }
+  #appToast.error { border-left-color: #ef4444; background: #26191c; }
+  #appToast.error i { color: #f87171; }
+  #appToast.success { border-left-color: #00a884; }
+  #appToast.success i { color: #00a884; }
+
+  /* Auth Screen */
+  .auth-box { margin: auto; width: 90%; max-width: 380px; background: #111b21; padding: 28px 22px; border-radius: 16px; border: 1px solid #222e35; text-align: center; }
+  .auth-logo { width: 64px; height: 64px; background: #00a884; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 14px; font-size: 30px; color: #111b21; }
+  .auth-box h2 { font-size: 21px; margin-bottom: 6px; }
+  .auth-box p { font-size: 13px; color: #8696a0; margin-bottom: 18px; }
+  .input-field { width: 100%; padding: 13px 15px; margin-bottom: 12px; border-radius: 10px; border: 1px solid #2a3942; background: #202c33; color: #fff; font-size: 15px; outline: none; }
+  .input-field:focus { border-color: #00a884; }
+  .input-field.input-err { border-color: #ef4444; }
+  .btn-primary { width: 100%; padding: 13px; border: none; border-radius: 10px; background: #00a884; color: #111b21; font-weight: 700; font-size: 15px; cursor: pointer; }
+  .auth-toggle { margin-top: 16px; font-size: 13px; color: #00a884; cursor: pointer; }
+
+  /* Header & Tabs */
+  .header { background: #202c33; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #222e35; z-index: 10; }
+  .header-title { font-size: 19px; font-weight: 600; }
+  .uid-badge { background: #111b21; color: #00a884; padding: 5px 11px; border-radius: 20px; font-size: 12.5px; font-weight: 700; border: 1px solid #00a884; cursor: pointer; display: flex; align-items: center; gap: 6px; }
+  .header-icons { display: flex; gap: 18px; color: #aebac1; font-size: 18px; align-items: center; }
+  .header-icons i { cursor: pointer; }
+  .tabs { display: flex; background: #202c33; border-bottom: 1px solid #222e35; }
+  .tab { flex: 1; text-align: center; padding: 11px; font-size: 13.5px; font-weight: 700; color: #8696a0; cursor: pointer; border-bottom: 3px solid transparent; }
+  .tab.active { color: #00a884; border-bottom-color: #00a884; }
+
+  /* Lists */
+  .list-area { flex: 1; overflow-y: auto; padding-bottom: 85px; }
+  .contact-item { display: flex; align-items: center; padding: 13px 16px; border-bottom: 1px solid #182229; cursor: pointer; gap: 14px; }
+  .contact-item:active { background: #202c33; }
+  .avatar { width: 48px; height: 48px; border-radius: 50%; background: #00a884; color: #111b21; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 19px; flex-shrink: 0; }
+  .contact-info { flex: 1; overflow: hidden; }
+  .contact-name { font-size: 16px; font-weight: 600; display: flex; justify-content: space-between; }
+  .contact-sub { font-size: 13px; color: #8696a0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 3px; }
+  .empty-state { text-align: center; padding: 65px 25px; color: #8696a0; line-height: 1.5; }
+  .empty-state i { font-size: 46px; color: #2a3942; margin-bottom: 14px; }
+  .fab { position: fixed; bottom: 22px; right: 20px; width: 56px; height: 56px; border-radius: 16px; background: #00a884; color: #111b21; display: flex; align-items: center; justify-content: center; font-size: 22px; box-shadow: 0 4px 12px rgba(0,0,0,0.45); cursor: pointer; z-index: 20; }
+
+  /* Styled Modals & Confirm Box */
+  .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.78); z-index: 500; align-items: center; justify-content: center; padding: 20px; }
+  .modal-overlay.active { display: flex; }
+  .modal-card { background: #202c33; width: 100%; max-width: 350px; border-radius: 16px; padding: 20px; border: 1px solid #2a3942; box-shadow: 0 12px 30px rgba(0,0,0,0.6); }
+  .modal-card h3 { font-size: 17px; margin-bottom: 8px; }
+  .modal-desc { font-size: 13.5px; color: #aebac1; margin-bottom: 16px; line-height: 1.45; }
+  .inline-hint { font-size: 12px; color: #f87171; margin-top: -6px; margin-bottom: 10px; min-height: 16px; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 10px; }
+  .btn-cancel { background: #2a3942; border: none; color: #e9edef; padding: 10px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; }
+  .btn-save { background: #00a884; border: none; color: #111b21; padding: 10px 18px; border-radius: 8px; font-weight: 700; cursor: pointer; }
+  .btn-danger { background: #ef4444; border: none; color: #fff; padding: 10px 18px; border-radius: 8px; font-weight: 700; cursor: pointer; }
+
+  /* Chat Area */
+  .chat-bg { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; background: #0b141a; }
+  .msg { max-width: 78%; padding: 8px 11px; border-radius: 10px; font-size: 14.5px; line-height: 1.4; word-wrap: break-word; user-select: none; }
+  .msg.sent { align-self: flex-end; background: #005c4b; border-top-right-radius: 2px; }
+  .msg.recv { align-self: flex-start; background: #202c33; border-top-left-radius: 2px; }
+  .msg-meta { display: flex; align-items: center; justify-content: flex-end; gap: 4px; font-size: 10.5px; color: #8696a0; margin-top: 3px; }
+  .tick-grey { color: #8696a0; }
+  .tick-blue { color: #53bdeb; }
+  .msg img, .msg video { max-width: 225px; max-height: 260px; border-radius: 8px; display: block; margin-bottom: 4px; }
+  .msg audio { width: 205px; height: 34px; margin-top: 4px; }
+
+  /* Chat Footer */
+  .chat-footer { background: #202c33; padding: 8px 10px; display: flex; align-items: center; gap: 8px; }
+  .chat-input-wrap { flex: 1; background: #2a3942; border-radius: 24px; display: flex; align-items: center; padding: 7px 14px; gap: 11px; }
+  .chat-input-wrap input { flex: 1; background: transparent; border: none; color: #fff; font-size: 15px; outline: none; }
+  .chat-input-wrap i { color: #8696a0; font-size: 18px; cursor: pointer; }
+  .mic-send-btn { width: 45px; height: 45px; border-radius: 50%; background: #00a884; color: #111b21; display: flex; align-items: center; justify-content: center; font-size: 18px; border: none; cursor: pointer; flex-shrink: 0; }
+  .recording-pulse { background: #ef4444 !important; color: #fff !important; animation: pulse 1s infinite; }
+  @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.12); } 100% { transform: scale(1); } }
+
+  /* Call Screen */
+  .call-screen { background: #0b141a; justify-content: space-between; align-items: center; padding: 45px 20px; z-index: 100; }
+  .remote-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1; background: #111b21; }
+  .local-video { position: absolute; top: 20px; right: 16px; width: 105px; height: 150px; border-radius: 12px; object-fit: cover; z-index: 3; border: 2px solid #00a884; background: #000; }
+  .call-overlay-top { position: relative; z-index: 2; text-align: center; background: rgba(11,20,26,0.65); padding: 12px 24px; border-radius: 14px; }
+  .call-controls { position: relative; z-index: 2; display: flex; gap: 18px; background: rgba(32,44,51,0.9); padding: 14px 24px; border-radius: 40px; }
+  .call-btn { width: 52px; height: 52px; border-radius: 50%; border: none; font-size: 20px; color: #fff; background: #2a3942; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .call-btn.end { background: #ef4444; }
+  .call-btn.accept { background: #00a884; color: #111b21; }
+</style>
+</head>
+<body>
+
+<!-- DESIGNED IN-APP TOAST NOTIFICATION -->
+<div id="appToast">
+  <i id="toastIcon" class="fas fa-circle-info"></i>
+  <span id="toastText"></span>
+</div>
+
+<!-- DESIGNED CUSTOM CONFIRM MODAL -->
+<div id="confirmModal" class="modal-overlay">
+  <div class="modal-card">
+    <h3 id="confirmTitle">पुष्टि करें</h3>
+    <p id="confirmDesc" class="modal-desc"></p>
+    <div class="modal-actions">
+      <button class="btn-cancel" onclick="closeConfirmModal(false)">रद्द करें</button>
+      <button id="confirmOkBtn" class="btn-danger" onclick="closeConfirmModal(true)">ठीक है</button>
+    </div>
+  </div>
+</div>
+
+<!-- SCREEN 1: LOGIN / SIGNUP -->
+<div id="authScreen" class="screen active">
+  <div class="auth-box">
+    <div class="auth-logo"><i class="fab fa-whatsapp"></i></div>
+    <h2 id="authTitle">नया अकाउंट बनाएं</h2>
+    <p id="authSub">मोबाइल नंबर सिर्फ लॉगिन के लिए है, किसी को नहीं दिखेगा</p>
+    <input type="text" id="userNameInput" class="input-field" placeholder="आपका नाम (जैसे: Kartik)">
+    <input type="tel" id="mobileInput" class="input-field" placeholder="मोबाइल नंबर (10 अंक)" maxlength="10">
+    <input type="password" id="passInput" class="input-field" placeholder="पासवर्ड बनाएं">
+    <div id="authErrorMsg" class="inline-hint"></div>
+    <button class="btn-primary" id="authBtn" onclick="handleAuth()">अकाउंट बनाएं और UID पाएं</button>
+    <div class="auth-toggle" id="authToggleText" onclick="toggleAuthMode()">पहले से अकाउंट है? लॉगिन करें</div>
+  </div>
+</div>
+
+<!-- SCREEN 2: HOME (CHATS & CALLS) -->
+<div id="homeScreen" class="screen">
+  <div class="header">
+    <div class="header-title">PrivateChat</div>
+    <div class="uid-badge" onclick="copyMyUID()" title="UID कॉपी करें">
+      <span>UID: <b id="displayMyUID">------</b></span>
+      <i class="far fa-copy"></i>
+    </div>
+    <div class="header-icons">
+      <i class="fas fa-sign-out-alt" onclick="logoutConfirm()" title="लॉगआउट"></i>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <div class="tab active" id="tabChats" onclick="switchTab('chats')">CHATS</div>
+    <div class="tab" id="tabCalls" onclick="switchTab('calls')">CALLS</div>
+  </div>
+
+  <div id="chatsList" class="list-area">
+    <div class="empty-state" id="emptyChats">
+      <i class="fas fa-user-lock"></i>
+      <p>अभी कोई कॉन्टैक्ट नहीं है।<br>नीचे <b>+</b> बटन दबाकर अपनी वाइफ का <b>6-अंकों का UID नंबर</b> जोड़ें।</p>
+    </div>
+  </div>
+
+  <div id="callsList" class="list-area" style="display:none;">
+    <div class="empty-state" id="emptyCalls">
+      <i class="fas fa-phone-slash"></i>
+      <p>कोई कॉल हिस्ट्री नहीं है।</p>
+    </div>
+  </div>
+
+  <div class="fab" onclick="openAddContactModal()">
+    <i class="fas fa-user-plus"></i>
+  </div>
+</div>
+
+<!-- ADD CONTACT MODAL (ONLY BY UID) -->
+<div id="addContactModal" class="modal-overlay">
+  <div class="modal-card">
+    <h3>नया कॉन्टैक्ट जोड़ें (UID से)</h3>
+    <p class="modal-desc">सामने वाले का 6-अंकों का UID नंबर दर्ज करें।</p>
+    <input type="tel" id="newContactUID" class="input-field" placeholder="6-अंकों का UID नंबर डालें" maxlength="6" oninput="clearContactError()">
+    <input type="text" id="newContactName" class="input-field" placeholder="नाम सेव करें (जैसे: Wife ❤️)">
+    <div id="contactErrorMsg" class="inline-hint"></div>
+    <div class="modal-actions">
+      <button class="btn-cancel" onclick="closeAddContactModal()">कैंसिल</button>
+      <button class="btn-save" onclick="addContactByUID()">जोड़ें</button>
+    </div>
+  </div>
+</div>
+
+<!-- SCREEN 3: CHAT SCREEN -->
+<div id="chatScreen" class="screen">
+  <div class="header">
+    <div style="display:flex; align-items:center; gap:10px;">
+      <i class="fas fa-arrow-left" style="font-size:18px; cursor:pointer;" onclick="backToHome()"></i>
+      <div class="avatar" id="chatAvatar" style="width:38px; height:38px; font-size:16px;">W</div>
+      <div>
+        <div id="chatPeerName" style="font-size:16px; font-weight:600;">Name</div>
+        <div id="chatPeerStatus" style="font-size:11.5px; color:#00a884;">UID: ------</div>
+      </div>
+    </div>
+    <div class="header-icons">
+      <i class="fas fa-video" onclick="startCall('video')"></i>
+      <i class="fas fa-phone" onclick="startCall('audio')"></i>
+    </div>
+  </div>
+
+  <div id="messagesContainer" class="chat-bg"></div>
+
+  <div class="chat-footer">
+    <div class="chat-input-wrap">
+      <input type="text" id="msgInput" placeholder="मैसेज लिखें..." oninput="handleInputState()">
+      <label for="galleryInput"><i class="fas fa-paperclip"></i></label>
+      <input type="file" id="galleryInput" accept="image/*,video/*" style="display:none;" onchange="sendMedia(event)">
+      <label for="cameraInput"><i class="fas fa-camera"></i></label>
+      <input type="file" id="cameraInput" accept="image/*,video/*" capture="environment" style="display:none;" onchange="sendMedia(event)">
+    </div>
+    <button id="micSendBtn" class="mic-send-btn" onclick="handleMicOrSend()">
+      <i id="micSendIcon" class="fas fa-microphone"></i>
+    </button>
+  </div>
+</div>
+
+<!-- SCREEN 4: VIDEO / AUDIO CALL SCREEN -->
+<div id="callScreen" class="screen call-screen">
+  <video id="remoteVideo" class="remote-video" autoplay playsinline></video>
+  <video id="localVideo" class="local-video" autoplay muted playsinline></video>
+
+  <div class="call-overlay-top">
+    <h3 id="callPeerName" style="font-size:20px;">Calling...</h3>
+    <p id="callStatusText" style="font-size:13px; color:#00a884; margin-top:4px;">Connecting...</p>
+  </div>
+
+  <div id="incomingControls" class="call-controls" style="display:none;">
+    <button class="call-btn end" onclick="endCall()"><i class="fas fa-phone-slash"></i></button>
+    <button class="call-btn accept" onclick="acceptIncomingCall()"><i class="fas fa-phone"></i></button>
+  </div>
+
+  <div id="activeControls" class="call-controls">
+    <button class="call-btn" id="muteBtn" onclick="toggleMute()"><i class="fas fa-microphone"></i></button>
+    <button class="call-btn" id="camBtn" onclick="toggleCamera()"><i class="fas fa-video"></i></button>
+    <button class="call-btn" onclick="switchCamera()"><i class="fas fa-sync-alt"></i></button>
+    <button class="call-btn end" onclick="endCall()"><i class="fas fa-phone-slash"></i></button>
+  </div>
+</div>
+
+<script>
+// ==========================================
+// 0. STYLED UI TOAST & CUSTOM CONFIRM
+// ==========================================
+let toastTimer = null;
+function showToast(msg, type = "info") {
+  const toast = document.getElementById("appToast");
+  const icon = document.getElementById("toastIcon");
+  const text = document.getElementById("toastText");
+  toast.className = "show " + type;
+  text.innerText = msg;
+  icon.className = type === "error"
+    ? "fas fa-circle-exclamation"
+    : type === "success"
+    ? "fas fa-circle-check"
+    : "fas fa-circle-info";
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toast.classList.remove("show");
+  }, 2800);
+}
+
+let confirmResolver = null;
+function customConfirm(title, desc, okText = "ठीक है") {
+  return new Promise(resolve => {
+    confirmResolver = resolve;
+    document.getElementById("confirmTitle").innerText = title;
+    document.getElementById("confirmDesc").innerText = desc;
+    document.getElementById("confirmOkBtn").innerText = okText;
+    document.getElementById("confirmModal").classList.add("active");
+  });
+}
+
+function closeConfirmModal(result) {
+  document.getElementById("confirmModal").classList.remove("active");
+  if (confirmResolver) {
+    confirmResolver(result);
+    confirmResolver = null;
+  }
+}
+
+// ==========================================
+// 1. FIREBASE SETUP (chat-257d3)
+// ==========================================
+const firebaseConfig = {
+  apiKey: "AIzaSyDRKb-mOObOmPt-TRLR2n1HEbds4OkJ5Os",
+  authDomain: "chat-257d3.firebaseapp.com",
+  databaseURL: "https://chat-257d3-default-rtdb.firebaseio.com",
+  projectId: "chat-257d3",
+  storageBucket: "chat-257d3.firebasestorage.app",
+  messagingSenderId: "688312542530",
+  appId: "1:688312542530:web:12dc9f7eb1342cf24694db",
+  measurementId: "G-275NCN4W7C"
+};
+
+let db = null;
+let useFirebase = false;
+try {
+  firebase.initializeApp(firebaseConfig);
+  db = firebase.database();
+  useFirebase = true;
+} catch (e) {
+  showToast("Firebase कनेक्शन में समस्या है", "error");
+}
+
+// ==========================================
+// 2. AUTH & UNIQUE UID GENERATOR
+// ==========================================
+let isLoginMode = false;
+let currentUser = JSON.parse(localStorage.getItem("pc_user") || "null");
+let activeChatUID = null;
+let chatListener = null;
+
+function showScreen(id) {
+  document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
+  document.getElementById(id).classList.add("active");
+}
+
+function setAuthError(msg) {
+  document.getElementById("authErrorMsg").innerText = msg || "";
+  if (msg) showToast(msg, "error");
+}
+
+function toggleAuthMode() {
+  isLoginMode = !isLoginMode;
+  setAuthError("");
+  document.getElementById("authTitle").innerText = isLoginMode ? "वापस लॉगिन करें" : "नया अकाउंट बनाएं";
+  document.getElementById("userNameInput").style.display = isLoginMode ? "none" : "block";
+  document.getElementById("authBtn").innerText = isLoginMode ? "लॉगिन करें" : "अकाउंट बनाएं और UID पाएं";
+  document.getElementById("authToggleText").innerText = isLoginMode ? "नया अकाउंट बनाना है? साइन-अप करें" : "पहले से अकाउंट है? लॉगिन करें";
+}
+
+function generate6DigitUID() {
+  return Math.floor(100000 + Math.random() * 900000).toString();
+}
+
+async function handleAuth() {
+  const name = document.getElementById("userNameInput").value.trim();
+  const mobile = document.getElementById("mobileInput").value.trim();
+  const pass = document.getElementById("passInput").value.trim();
+  setAuthError("");
+
+  if (!/^\d{10}$/.test(mobile)) {
+    return setAuthError("कृपया 10 अंकों का सही मोबाइल नंबर डालें।");
+  }
+  if (pass.length < 4) {
+    return setAuthError("पासवर्ड कम से कम 4 अक्षरों का होना चाहिए।");
+  }
+
+  try {
+    if (isLoginMode) {
+      const snap = await db.ref("users/" + mobile).once("value");
+      const data = snap.val();
+      if (!data || data.pass !== pass) return setAuthError("मोबाइल नंबर या पासवर्ड गलत है।");
+      currentUser = data;
+    } else {
+      if (!name) return setAuthError("कृपया अपना नाम लिखें।");
+      const snap = await db.ref("users/" + mobile).once("value");
+      if (snap.exists()) return setAuthError("इस नंबर से पहले से अकाउंट है, लॉगिन करें।");
+
+      const uid = generate6DigitUID();
+      const userObj = { name, mobile, pass, uid };
+      await db.ref("users/" + mobile).set(userObj);
+      await db.ref("uid_directory/" + uid).set({ name, uid });
+      currentUser = userObj;
+    }
+
+    localStorage.setItem("pc_user", JSON.stringify(currentUser));
+    showToast("स्वागत है " + currentUser.name + "!", "success");
+    initApp();
+  } catch (err) {
+    setAuthError("सर्वर से जुड़ने में त्रुटि: " + (err.message || "Firebase Rules जांचें"));
+  }
+}
+
+async function logoutConfirm() {
+  const ok = await customConfirm("लॉगआउट करें?", "क्या आप इस डिवाइस से लॉगआउट करना चाहते हैं?", "लॉगआउट");
+  if (ok) {
+    localStorage.removeItem("pc_user");
+    location.reload();
+  }
+}
+
+function copyMyUID() {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(currentUser.uid).catch(() => {});
+  }
+  showToast("UID (" + currentUser.uid + ") कॉपी हो गया", "success");
+}
+
+// ==========================================
+// 3. ADD CONTACT ONLY BY UID & HOME LIST
+// ==========================================
+function openAddContactModal() {
+  clearContactError();
+  document.getElementById("addContactModal").classList.add("active");
+  setTimeout(() => document.getElementById("newContactUID").focus(), 100);
+}
+
+function closeAddContactModal() {
+  document.getElementById("addContactModal").classList.remove("active");
+}
+
+function clearContactError() {
+  document.getElementById("contactErrorMsg").innerText = "";
+  document.getElementById("newContactUID").classList.remove("input-err");
+}
+
+function showContactError(msg) {
+  document.getElementById("contactErrorMsg").innerText = msg;
+  document.getElementById("newContactUID").classList.add("input-err");
+  showToast(msg, "error");
+}
+
+async function addContactByUID() {
+  const targetUID = document.getElementById("newContactUID").value.trim();
+  const customName = document.getElementById("newContactName").value.trim();
+  clearContactError();
+
+  if (!/^\d{6}$/.test(targetUID)) {
+    return showContactError("6 अंकों का UID नंबर सही से डालें।");
+  }
+  if (targetUID === currentUser.uid) {
+    return showContactError("आप अपना खुद का UID नहीं जोड़ सकते।");
+  }
+
+  try {
+    const check = await db.ref("uid_directory/" + targetUID).once("value");
+    if (!check.exists()) return showContactError("यह UID नंबर मौजूद नहीं है।");
+
+    let contacts = JSON.parse(localStorage.getItem("pc_contacts_" + currentUser.uid) || "[]");
+    if (!contacts.find(c => c.uid === targetUID)) {
+      contacts.push({ uid: targetUID, name: customName || check.val().name || ("User " + targetUID) });
+      localStorage.setItem("pc_contacts_" + currentUser.uid, JSON.stringify(contacts));
+    }
+
+    document.getElementById("newContactUID").value = "";
+    document.getElementById("newContactName").value = "";
+    closeAddContactModal();
+    renderContacts();
+    showToast("कॉन्टैक्ट सफलतापूर्वक जुड़ गया", "success");
+  } catch (err) {
+    showContactError("UID जांचने में त्रुटि: " + (err.message || "Firebase Rules जांचें"));
+  }
+}
+
+function renderContacts() {
+  const list = document.getElementById("chatsList");
+  const contacts = JSON.parse(localStorage.getItem("pc_contacts_" + currentUser.uid) || "[]");
+  if (contacts.length === 0) {
+    list.innerHTML = `<div class="empty-state"><i class="fas fa-user-lock"></i><p>अभी कोई कॉन्टैक्ट नहीं है।<br>नीचे <b>+</b> बटन दबाकर अपनी वाइफ का <b>6-अंकों का UID नंबर</b> जोड़ें।</p></div>`;
+    return;
+  }
+  list.innerHTML = contacts.map(c => `
+    <div class="contact-item" onclick="openChat('${c.uid}', '${c.name}')">
+      <div class="avatar">${c.name.charAt(0).toUpperCase()}</div>
+      <div class="contact-info">
+        <div class="contact-name"><span>${c.name}</span><span style="font-size:11px; color:#00a884;">UID: ${c.uid}</span></div>
+        <div class="contact-sub">चैट खोलने के लिए टैप करें</div>
+      </div>
+    </div>
+  `).join("");
+}
+
+function switchTab(tab) {
+  document.getElementById("tabChats").classList.toggle("active", tab === "chats");
+  document.getElementById("tabCalls").classList.toggle("active", tab === "calls");
+  document.getElementById("chatsList").style.display = tab === "chats" ? "block" : "none";
+  document.getElementById("callsList").style.display = tab === "calls" ? "block" : "none";
+  if (tab === "calls") renderCallLogs();
+}
+
+function renderCallLogs() {
+  const logs = JSON.parse(localStorage.getItem("pc_calls_" + currentUser.uid) || "[]");
+  const box = document.getElementById("callsList");
+  if (!logs.length) {
+    box.innerHTML = `<div class="empty-state"><i class="fas fa-phone-slash"></i><p>कोई कॉल हिस्ट्री नहीं है।</p></div>`;
+    return;
+  }
+  box.innerHTML = logs.slice().reverse().map(l => `
+    <div class="contact-item">
+      <div class="avatar"><i class="fas fa-${l.type === 'video' ? 'video' : 'phone'}"></i></div>
+      <div class="contact-info">
+        <div class="contact-name"><span>${l.name}</span><span style="font-size:11px; color:#8696a0;">${l.time}</span></div>
+        <div class="contact-sub">${l.dir} ${l.type === 'video' ? 'वीडियो' : 'ऑडियो'} कॉल</div>
+      </div>
+    </div>
+  `).join("");
+}
+
+// ==========================================
+// 4. REAL-TIME CHAT, MEDIA, TICKS & DELETE
+// ==========================================
+function getRoomId(uid1, uid2) {
+  return [uid1, uid2].sort().join("_");
+}
+
+function openChat(uid, name) {
+  activeChatUID = uid;
+  document.getElementById("chatPeerName").innerText = name;
+  document.getElementById("chatAvatar").innerText = name.charAt(0).toUpperCase();
+  document.getElementById("chatPeerStatus").innerText = "UID: " + uid + " • Online";
+  showScreen("chatScreen");
+  loadMessages();
+}
+
+function backToHome() {
+  if (chatListener && useFirebase) chatListener.off();
+  activeChatUID = null;
+  showScreen("homeScreen");
+}
+
+function loadMessages() {
+  const roomId = getRoomId(currentUser.uid, activeChatUID);
+  if (chatListener && useFirebase) chatListener.off();
+  chatListener = db.ref("chats/" + roomId);
+  chatListener.on("value", snap => {
+    const msgs = snap.val() || {};
+    renderMsgArray(Object.entries(msgs).map(([id, m]) => ({ id, ...m })), roomId);
+  });
+}
+
+function renderMsgArray(msgs, roomId) {
+  const container = document.getElementById("messagesContainer");
+  container.innerHTML = msgs.map(m => {
+    const isMe = m.sender === currentUser.uid;
+    if (!isMe && m.status !== "read") {
+      db.ref(`chats/${roomId}/${m.id}/status`).set("read");
+    }
+    let bodyHTML = "";
+    if (m.type === "image") bodyHTML = `<img src="${m.content}">`;
+    else if (m.type === "video") bodyHTML = `<video controls playsinline src="${m.content}"></video>`;
+    else if (m.type === "audio") bodyHTML = `<audio controls src="${m.content}"></audio>`;
+    else bodyHTML = `<div>${m.content}</div>`;
+
+    const ticks = isMe ? (m.status === "read" ? `<i class="fas fa-check-double tick-blue"></i>` : `<i class="fas fa-check-double tick-grey"></i>`) : "";
+
+    return `
+      <div class="msg ${isMe ? 'sent' : 'recv'}" oncontextmenu="deleteMessage('${roomId}', '${m.id}'); return false;">
+        ${bodyHTML}
+        <div class="msg-meta"><span>${m.time}</span>${ticks}</div>
+      </div>
+    `;
+  }).join("");
+  container.scrollTop = container.scrollHeight;
+}
+
+async function deleteMessage(roomId, msgId) {
+  const ok = await customConfirm("मैसेज डिलीट करें?", "क्या आप इस मैसेज को हटाना चाहते हैं?", "डिलीट");
+  if (ok) {
+    await db.ref(`chats/${roomId}/${msgId}`).remove();
+    showToast("मैसेज डिलीट हो गया", "success");
+  }
+}
+
+function pushMessage(type, content) {
+  const roomId = getRoomId(currentUser.uid, activeChatUID);
+  const now = new Date();
+  const time = now.getHours().toString().padStart(2, '0') + ":" + now.getMinutes().toString().padStart(2, '0');
+  const msgObj = {
+    id: Date.now().toString(),
+    sender: currentUser.uid,
+    type,
+    content,
+    time,
+    status: "delivered"
+  };
+
+  db.ref("chats/" + roomId + "/" + msgObj.id).set(msgObj).catch(() => {
+    showToast("मैसेज भेजने में त्रुटि हुई", "error");
+  });
+}
+
+let mediaRecorder = null;
+let audioChunks = [];
+let isRecording = false;
+
+function handleInputState() {
+  const txt = document.getElementById("msgInput").value.trim();
+  const icon = document.getElementById("micSendIcon");
+  icon.className = txt.length > 0 ? "fas fa-paper-plane" : "fas fa-microphone";
+}
+
+async function handleMicOrSend() {
+  const input = document.getElementById("msgInput");
+  const txt = input.value.trim();
+  if (txt.length > 0) {
+    pushMessage("text", txt);
+    input.value = "";
+    handleInputState();
+    return;
+  }
+
+  const btn = document.getElementById("micSendBtn");
+  if (!isRecording) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaRecorder = new MediaRecorder(stream);
+      audioChunks = [];
+      mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+      mediaRecorder.onstop = () => {
+        const blob = new Blob(audioChunks, { type: "audio/webm" });
+        const reader = new FileReader();
+        reader.onloadend = () => pushMessage("audio", reader.result);
+        reader.readAsDataURL(blob);
+        stream.getTracks().forEach(t => t.stop());
+      };
+      mediaRecorder.start();
+      isRecording = true;
+      btn.classList.add("recording-pulse");
+      showToast("वॉइस रिकॉर्डिंग शुरू... भेजने के लिए फिर दबाएं");
+    } catch (e) {
+      showToast("माइक्रोफोन की परमिशन नहीं मिली", "error");
+    }
+  } else {
+    mediaRecorder.stop();
+    isRecording = false;
+    btn.classList.remove("recording-pulse");
+  }
+}
+
+function sendMedia(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const isVideo = file.type.startsWith("video/");
+  if (isVideo && file.size > 12 * 1024 * 1024) {
+    e.target.value = "";
+    return showToast("कृपया 12MB से छोटा वीडियो चुनें", "error");
+  }
+  const reader = new FileReader();
+  reader.onload = ev => pushMessage(isVideo ? "video" : "image", ev.target.result);
+  reader.readAsDataURL(file);
+  e.target.value = "";
+}
+
+// ==========================================
+// 5. LIVE VIDEO & AUDIO CALLING (PeerJS)
+// ==========================================
+let peer = null;
+let localStream = null;
+let currentCall = null;
+let useFrontCam = true;
+
+function initPeer() {
+  peer = new Peer("pc_uid_" + currentUser.uid);
+  peer.on("call", call => {
+    currentCall = call;
+    document.getElementById("callPeerName").innerText = "Incoming Call...";
+    document.getElementById("callStatusText").innerText = "कॉल आ रही है...";
+    document.getElementById("incomingControls").style.display = "flex";
+    document.getElementById("activeControls").style.display = "none";
+    showScreen("callScreen");
+  });
+}
+
+async function startCall(type) {
+  saveCallLog(document.getElementById("chatPeerName").innerText, type, "Outgoing");
+  document.getElementById("callPeerName").innerText = document.getElementById("chatPeerName").innerText;
+  document.getElementById("callStatusText").innerText = "Ringing...";
+  document.getElementById("incomingControls").style.display = "none";
+  document.getElementById("activeControls").style.display = "flex";
+  showScreen("callScreen");
+
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({ video: type === "video", audio: true });
+    document.getElementById("localVideo").srcObject = localStream;
+    currentCall = peer.call("pc_uid_" + activeChatUID, localStream);
+    currentCall.on("stream", remoteStream => {
+      document.getElementById("remoteVideo").srcObject = remoteStream;
+      document.getElementById("callStatusText").innerText = "Connected";
+    });
+    currentCall.on("close", endCall);
+  } catch (e) {
+    showToast("कैमरा या माइक की परमिशन नहीं मिली", "error");
+    endCall();
+  }
+}
+
+async function acceptIncomingCall() {
+  document.getElementById("incomingControls").style.display = "none";
+  document.getElementById("activeControls").style.display = "flex";
+  document.getElementById("callStatusText").innerText = "Connected";
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+    document.getElementById("localVideo").srcObject = localStream;
+    currentCall.answer(localStream);
+    currentCall.on("stream", remoteStream => {
+      document.getElementById("remoteVideo").srcObject = remoteStream;
+    });
+    currentCall.on("close", endCall);
+  } catch (e) { endCall(); }
+}
+
+function toggleMute() {
+  if (!localStream) return;
+  const track = localStream.getAudioTracks()[0];
+  track.enabled = !track.enabled;
+  document.getElementById("muteBtn").style.background = track.enabled ? "#2a3942" : "#ef4444";
+}
+
+function toggleCamera() {
+  if (!localStream) return;
+  const track = localStream.getVideoTracks()[0];
+  if (track) {
+    track.enabled = !track.enabled;
+    document.getElementById("camBtn").style.background = track.enabled ? "#2a3942" : "#ef4444";
+  }
+}
+
+async function switchCamera() {
+  if (!localStream) return;
+  useFrontCam = !useFrontCam;
+  localStream.getVideoTracks().forEach(t => t.stop());
+  const newStream = await navigator.mediaDevices.getUserMedia({
+    video: { facingMode: useFrontCam ? "user" : "environment" },
+    audio: true
+  });
+  localStream = newStream;
+  document.getElementById("localVideo").srcObject = newStream;
+}
+
+function endCall() {
+  if (currentCall) currentCall.close();
+  if (localStream) localStream.getTracks().forEach(t => t.stop());
+  currentCall = null;
+  localStream = null;
+  showScreen(activeChatUID ? "chatScreen" : "homeScreen");
+}
+
+function saveCallLog(name, type, dir) {
+  let logs = JSON.parse(localStorage.getItem("pc_calls_" + currentUser.uid) || "[]");
+  const now = new Date();
+  logs.push({ name, type, dir, time: now.getHours() + ":" + now.getMinutes().toString().padStart(2, '0') });
+  localStorage.setItem("pc_calls_" + currentUser.uid, JSON.stringify(logs));
+}
+
+// ==========================================
+// 6. APP BOOTSTRAP
+// ==========================================
+function initApp() {
+  document.getElementById("displayMyUID").innerText = currentUser.uid;
+  showScreen("homeScreen");
+  renderContacts();
+  initPeer();
+}
+
+if (currentUser) {
+  initApp();
+}
+</script>
+</body>
+</html>
